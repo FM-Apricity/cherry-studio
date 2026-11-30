@@ -371,6 +371,32 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     requestedMaxOutputTokens,
     input.getRepairUsagePlugins
   )
+  // Only topic-chat replies have a reserved assistant message. Prompt streams and
+  // non-streaming helpers do not; tool repair keeps the transport headers built above.
+  if (endpointType === ENDPOINT_TYPE.OPENAI_RESPONSES && request.contextOwner !== 'caller' && request.messageId) {
+    const sessionId = request.conversation.id
+    const turnId = request.messages?.findLast((message) => message.role === 'user')?.id ?? request.messageId
+    options.headers = mergeHeaders(options.headers, {
+      'session-id': sessionId,
+      'x-codex-turn-metadata': JSON.stringify({
+        session_id: sessionId,
+        thread_id: sessionId,
+        turn_id: turnId,
+        request_kind: 'turn',
+        client_type: 'cherry-studio',
+        source: 'cherry-studio'
+      })
+    })
+    const providerOptions = options.providerOptions ?? {}
+    const namespace = providerOptions[sdkConfig.providerOptionsKey]
+    options.providerOptions = {
+      ...providerOptions,
+      [sdkConfig.providerOptionsKey]: {
+        ...namespace,
+        promptCacheKey: namespace?.promptCacheKey ?? namespace?.prompt_cache_key ?? sessionId
+      }
+    }
+  }
   if (request.contextOwner !== 'caller') {
     applyResponsesInstructions(options, system, endpointType, sdkConfig.providerOptionsKey)
   }

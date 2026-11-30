@@ -237,6 +237,224 @@ describe('buildAgentParams provider resolution', () => {
     expect(result.options.headers).toBeUndefined()
   })
 
+  describe('Responses topic-chat identity', () => {
+    const responsesProvider = () =>
+      makeProvider({
+        id: 'relay',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+        endpointConfigs: { [ENDPOINT_TYPE.OPENAI_RESPONSES]: { adapterFamily: 'openai' } }
+      })
+    const responsesModel = () =>
+      makeModel({
+        id: 'relay::gpt-5',
+        providerId: 'relay',
+        apiModelId: 'gpt-5',
+        endpointTypes: [ENDPOINT_TYPE.OPENAI_RESPONSES]
+      })
+    const chatRequest = (topicId = 'topic-1', userId = 'user-1') => ({
+      conversation: { id: topicId, topicId },
+      messageId: 'assistant-1',
+      messages: [{ id: userId, role: 'user' as const, parts: [{ type: 'text' as const, text: 'Hello' }] }]
+    })
+    const build = (request = chatRequest()) =>
+      buildAgentParams({ request, signal: undefined, provider: responsesProvider(), model: responsesModel() })
+
+    beforeEach(() => {
+      resolveProviderAiSdkConfigMock.mockResolvedValue({
+        config: { providerId: 'openai', providerSettings: {} },
+        credentialReceipt: { attribution: 'unknown' }
+      })
+    })
+
+    it('keeps the session across turns, isolates topics, and reuses the turn across reply continuations', async () => {
+      const first = await build()
+      const continued = await build({ ...chatRequest(), messageId: 'assistant-continuation' })
+      const next = await build(chatRequest('topic-1', 'user-2'))
+      const other = await build(chatRequest('topic-2', 'user-3'))
+      const metadata = (result: typeof first) => JSON.parse(result.options.headers!['x-codex-turn-metadata']!)
+
+      expect(first.options.headers!['session-id']).toBe('topic-1')
+      expect(metadata(first)).toEqual({
+        session_id: 'topic-1',
+        thread_id: 'topic-1',
+        turn_id: 'user-1',
+        request_kind: 'turn',
+        client_type: 'cherry-studio',
+        source: 'cherry-studio'
+      })
+      expect(continued.options.headers).toEqual(first.options.headers)
+      expect(next.options.headers!['session-id']).toBe('topic-1')
+      expect(metadata(next).turn_id).toBe('user-2')
+      expect(other.options.headers!['session-id']).toBe('topic-2')
+      expect(metadata(other).session_id).toBe('topic-2')
+      expect(first.options.providerOptions?.openai?.promptCacheKey).toBe('topic-1')
+      expect(continued.options.providerOptions?.openai?.promptCacheKey).toBe('topic-1')
+      expect(next.options.providerOptions?.openai?.promptCacheKey).toBe('topic-1')
+      expect(other.options.providerOptions?.openai?.promptCacheKey).toBe('topic-2')
+    })
+
+    it('falls back to the reserved reply ID when no user message is available', async () => {
+      const result = await build({ ...chatRequest(), messages: [] })
+      expect(JSON.parse(result.options.headers!['x-codex-turn-metadata']!).turn_id).toBe('assistant-1')
+    })
+
+    it.each(
+      ['openai', 'custom-relay'].flatMap((providerId) =>
+        ['automatic', 'snake-case', 'camel-case', 'namespaced', 'call-override'].map((source) => ({
+          providerId,
+          source
+        }))
+      )
+    )('delivers chat identity and cache key for $providerId ($source)', async ({ providerId, source }) => {
+      const expectedCacheKey = source === 'automatic' ? 'topic-1' : 'explicit-cache-key'
+      const outgoing: { url: string; headers: Headers; body: Record<string, unknown> }[] = []
+      resolveProviderAiSdkConfigMock.mockResolvedValue({
+        config: {
+          providerId: 'openai',
+          providerSettings: {
+            apiKey: 'test-key',
+            baseURL: 'https://relay.test/v1',
+            headers: { 'X-Provider-Custom': 'kept', 'Session-ID': 'stale-provider-session' },
+            fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+              outgoing.push({
+                url: String(input),
+                headers: new Headers(init?.headers),
+                body: JSON.parse(String(init?.body))
+              })
+              return Response.json({
+                id: 'resp_identity',
+                created_at: 0,
+                model: 'gpt-5',
+                output: [
+                  {
+                    type: 'message',
+                    id: 'msg_identity',
+                    role: 'assistant',
+                    content: [{ type: 'output_text', text: '{"query":"fixed"}', annotations: [] }]
+                  }
+                ],
+                usage: { input_tokens: 1, output_tokens: 1 }
+              })
+            }
+          }
+        },
+        credentialReceipt: { attribution: 'unknown' }
+      })
+      const result = await buildAgentParams({
+        request: {
+          ...chatRequest(),
+          callOverrides: {
+            providerOptions: {
+              openai: {
+                textVerbosity: 'low',
+                ...(source === 'call-override' ? { promptCacheKey: 'explicit-cache-key' } : {})
+              }
+            }
+          },
+          requestOptions: {
+            headers: {
+              'SESSION-ID': 'stale-session',
+              'X-Codex-Turn-Metadata': 'stale-metadata',
+              'X-Caller-Custom': 'kept'
+            }
+          }
+        },
+        signal: undefined,
+        provider: { ...responsesProvider(), id: providerId },
+        model: { ...responsesModel(), id: `${providerId}::gpt-5`, providerId },
+        assistant:
+          source === 'snake-case' || source === 'camel-case' || source === 'namespaced'
+            ? makeAssistant({
+                settings: {
+                  customParameters: [
+                    source === 'namespaced'
+                      ? {
+                          name: 'openai',
+                          type: 'json',
+                          value: JSON.stringify({ prompt_cache_key: 'explicit-cache-key' })
+                        }
+                      : {
+                          name: source === 'snake-case' ? 'prompt_cache_key' : 'promptCacheKey',
+                          type: 'string',
+                          value: 'explicit-cache-key'
+                        }
+                  ]
+                }
+              })
+            : undefined
+      })
+      expect(result.options.providerOptions?.openai?.textVerbosity).toBe('low')
+      // Multiple model invocations within one turn must use the same identity.
+      for (let step = 0; step < 2; step++) {
+        const generated = await aiCoreGenerateText<AppProviderSettingsMap>(
+          result.sdkConfig.providerId,
+          result.sdkConfig.providerSettings,
+          { ...result.options, model: result.sdkConfig.modelId, prompt: 'Hello' }
+        )
+        expect(generated.text).toBe('{"query":"fixed"}')
+      }
+      expect(outgoing).toHaveLength(2)
+      for (const sent of outgoing) {
+        expect(sent.url).toBe('https://relay.test/v1/responses')
+        expect(sent.headers.get('session-id')).toBe('topic-1')
+        expect(JSON.parse(sent.headers.get('x-codex-turn-metadata')!)).toMatchObject({
+          session_id: 'topic-1',
+          turn_id: 'user-1'
+        })
+        expect(sent.headers.get('x-provider-custom')).toBe('kept')
+        expect(sent.headers.get('x-caller-custom')).toBe('kept')
+        expect(sent.body.prompt_cache_key).toBe(expectedCacheKey)
+        if (source !== 'camel-case') expect(sent.body).not.toHaveProperty('promptCacheKey')
+        expect(sent.body).not.toHaveProperty('metadata')
+        expect(sent.body).not.toHaveProperty('client_metadata')
+      }
+      expect(outgoing[1].headers.get('x-codex-turn-metadata')).toBe(outgoing[0].headers.get('x-codex-turn-metadata'))
+      const repaired = await result.options.repairToolCall!({
+        system: undefined,
+        messages: [],
+        toolCall: { type: 'tool-call', toolCallId: 'tc-1', toolName: 'search', input: '{"q":"fixed"}' },
+        tools: { search: { inputSchema: z.object({ query: z.string() }) } },
+        inputSchema: async () => ({ type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }),
+        error: new InvalidToolInputError({
+          toolName: 'search',
+          toolInput: '{"q":"fixed"}',
+          cause: new Error('query required')
+        })
+      })
+      expect(repaired?.input).toBe('{"query":"fixed"}')
+      expect(outgoing).toHaveLength(3)
+      // Auxiliary repair retains caller settings, not the automatically generated chat identity.
+      expect(outgoing[2].headers.get('session-id')).toBe('stale-session')
+      expect(outgoing[2].headers.get('x-codex-turn-metadata')).toBe('stale-metadata')
+      if (source === 'snake-case') {
+        expect(outgoing[2].body.prompt_cache_key).toBe('explicit-cache-key')
+      } else {
+        expect(outgoing[2].body).not.toHaveProperty('prompt_cache_key')
+      }
+    })
+
+    it.each(['helper', 'caller', 'chat-completions'] as const)(
+      'does not inject identity for %s requests',
+      async (kind) => {
+        const request = chatRequest()
+        const result = await buildAgentParams({
+          request: {
+            ...request,
+            ...(kind === 'helper' ? { messageId: undefined, messages: undefined } : {}),
+            ...(kind === 'caller' ? { contextOwner: 'caller' as const } : {})
+          },
+          signal: undefined,
+          provider: kind === 'chat-completions' ? makeProvider() : responsesProvider(),
+          model: kind === 'chat-completions' ? makeModel() : responsesModel()
+        })
+        expect(result.options.headers).toBeUndefined()
+        expect(result.options.providerOptions?.[result.sdkConfig.providerOptionsKey] ?? {}).not.toHaveProperty(
+          'promptCacheKey'
+        )
+      }
+    )
+  })
+
   // Catch Fast being dropped by SDK namespaces/allowlists or overwritten by saved custom tiers.
   describe.each([
     ['openai-compatible', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'doubao', 'doubao-seed-2-0-pro-260215', 'fast'],
