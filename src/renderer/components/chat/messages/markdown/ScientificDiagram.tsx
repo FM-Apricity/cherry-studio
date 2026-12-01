@@ -44,21 +44,42 @@ export default function ScientificDiagram({ kind, source, inline = false, source
           : 'flex w-full max-w-full flex-col items-center gap-2'
       }
       style={{ whiteSpace: 'normal' }}>
-      <span className="group/diagram relative inline-flex max-w-full items-center justify-center">
+      <span
+        className={
+          inline
+            ? 'inline-grid max-w-full grid-cols-[auto_auto] items-start gap-1'
+            : 'grid w-full max-w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start'
+        }>
         {current?.url && (
           <img
             src={current.url}
             alt={kind === 'smiles' ? t('markdown.diagram.molecule', { smiles: source }) : t('markdown.diagram.svg')}
-            className="block max-w-full rounded-md bg-white"
+            className={
+              inline
+                ? 'col-start-1 row-start-1 block max-w-full rounded-md bg-white'
+                : 'col-start-2 row-start-1 block max-w-full rounded-md bg-white justify-self-center'
+            }
             style={{ width: 'auto', height: 'auto', objectFit: 'contain' }}
             onError={() => setResult({ source, kind, failed: true })}
           />
         )}
-        {current?.failed && <span role="alert">{t('markdown.diagram.failed')}</span>}
-        {!current && <span role="status">{t('markdown.diagram.loading')}</span>}
+        {current?.failed && (
+          <span role="alert" className={inline ? 'col-start-1 row-start-1' : 'col-start-2 row-start-1'}>
+            {t('markdown.diagram.failed')}
+          </span>
+        )}
+        {!current && (
+          <span role="status" className={inline ? 'col-start-1 row-start-1' : 'col-start-2 row-start-1'}>
+            {t('markdown.diagram.loading')}
+          </span>
+        )}
         <button
           type="button"
-          className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-md border border-border-subtle bg-background text-muted-foreground opacity-60 shadow-sm transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 group-hover/diagram:opacity-100"
+          className={
+            inline
+              ? 'col-start-2 row-start-1 flex size-6 items-center justify-center rounded-md border border-border-subtle bg-background text-muted-foreground shadow-sm transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2'
+              : 'col-start-3 row-start-1 flex size-6 items-center justify-center justify-self-end rounded-md border border-border-subtle bg-background text-muted-foreground shadow-sm transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2'
+          }
           aria-label={t('markdown.diagram.source')}
           title={t('markdown.diagram.source')}
           aria-expanded={showSource || !!current?.failed}
