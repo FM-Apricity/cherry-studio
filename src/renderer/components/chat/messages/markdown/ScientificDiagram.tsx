@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { diagramSvgUrl, drawSmiles } from './scientificDiagram'
+import { diagramSvgUrl, drawSmiles } from './scientificDiagramUtils'
 
 type DiagramKind = 'svg' | 'smiles'
 

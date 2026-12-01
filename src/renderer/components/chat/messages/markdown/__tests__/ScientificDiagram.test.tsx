@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@renderer/i18n/resolver'
 
 import ScientificDiagram from '../ScientificDiagram'
-import type * as DiagramModule from '../scientificDiagram'
-import { drawSmiles } from '../scientificDiagram'
+import type * as DiagramModule from '../scientificDiagramUtils'
+import { drawSmiles } from '../scientificDiagramUtils'
 
-vi.mock('../scientificDiagram', async (importOriginal) => ({
+vi.mock('../scientificDiagramUtils', async (importOriginal) => ({
   ...(await importOriginal<typeof DiagramModule>()),
   drawSmiles: vi.fn()
 }))

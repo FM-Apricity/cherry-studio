@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { drawSmiles, sanitizeDiagramSvg } from '../scientificDiagram'
+import { drawSmiles, sanitizeDiagramSvg } from '../scientificDiagramUtils'
 
 const decodeSvg = (url: string) => decodeURIComponent(url.slice(url.indexOf(',') + 1))
 
