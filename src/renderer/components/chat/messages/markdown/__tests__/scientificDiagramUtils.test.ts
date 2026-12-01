@@ -19,6 +19,20 @@ describe('scientific diagrams', () => {
     expect(doc.querySelector('text')?.textContent).toBe('频数')
   })
 
+  it.each([
+    ['', '640', '320'],
+    ['width="100%" height="100%"', '640', '320'],
+    ['width="320" height="160"', '320', '160'],
+    ['width="320" height="100%"', '320', null],
+    ['width="100%" height="160"', null, '160']
+  ])('keeps a natural SVG size instead of stretching it: %s', (attributes, width, height) => {
+    const svg = sanitizeDiagramSvg(`<svg ${attributes} viewBox="0 0 640 320"><rect width="640" height="320"/></svg>`)
+    const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+    expect(root.getAttribute('width')).toBe(width)
+    expect(root.getAttribute('height')).toBe(height)
+    expect(root.getAttribute('viewBox')).toBe('0 0 640 320')
+  })
+
   it('removes executable content and remote resources without dropping the drawing', () => {
     const svg = sanitizeDiagramSvg(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">
       <script>alert(1)</script><foreignObject><div>HTML</div></foreignObject>
@@ -48,6 +62,14 @@ describe('scientific diagrams', () => {
         expect(doc.querySelector('parsererror')).toBeNull()
         expect(doc.documentElement.localName).toBe('svg')
         expect(doc.querySelector('line, path, text')).not.toBeNull()
+        if (smiles === 'CCO') {
+          const [, , width, height] = doc.documentElement.getAttribute('viewBox')!.split(/\s+/).map(Number)
+          // A short chain should have a compact rectangular canvas, not a padded square.
+          expect(width).toBeLessThan(200)
+          expect(height).toBeLessThan(width)
+          expect(doc.documentElement.getAttribute('width')).toBe(String(width))
+          expect(doc.documentElement.getAttribute('height')).toBe(String(height))
+        }
       } finally {
         context.mockRestore()
       }

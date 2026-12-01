@@ -37,6 +37,29 @@ export function sanitizeDiagramSvg(source: string): string {
     const height = Number.parseFloat(svg.getAttribute('height') ?? '')
     if (width > 0 && height > 0) svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
   }
+  // A viewBox alone has no intrinsic pixel size in an <img> (it defaults to 300 x 150).
+  // Use its natural dimensions unless the author supplied an absolute size.
+  const viewBox = svg
+    .getAttribute('viewBox')
+    ?.trim()
+    .split(/[\s,]+/)
+    .map(Number)
+  if (viewBox?.length === 4 && viewBox.every(Number.isFinite) && viewBox[2] > 0 && viewBox[3] > 0) {
+    const relative = (name: string) => {
+      const value = svg.getAttribute(name)?.trim()
+      return !value || /%$|^auto$/i.test(value)
+    }
+    const relativeWidth = relative('width')
+    const relativeHeight = relative('height')
+    if (relativeWidth && relativeHeight) {
+      svg.setAttribute('width', String(viewBox[2]))
+      svg.setAttribute('height', String(viewBox[3]))
+    } else {
+      // A single absolute dimension and the viewBox determine the other dimension.
+      if (relativeWidth) svg.removeAttribute('width')
+      if (relativeHeight) svg.removeAttribute('height')
+    }
+  }
   svg.setAttribute('xmlns', SVG_NAMESPACE)
   return new XMLSerializer().serializeToString(svg)
 }
@@ -56,7 +79,7 @@ export async function drawSmiles(source: string): Promise<string> {
       (tree) => {
         try {
           const svg = document.createElementNS(SVG_NAMESPACE, 'svg')
-          const drawer = new SmilesDrawer.SvgDrawer({ width: 360, height: 240, padding: 20 })
+          const drawer = new SmilesDrawer.SvgDrawer({ width: 360, height: 240, padding: 12, scale: 1 })
           drawer.draw(tree, svg, 'light')
           resolve(diagramSvgUrl(new XMLSerializer().serializeToString(svg)))
         } catch (error) {

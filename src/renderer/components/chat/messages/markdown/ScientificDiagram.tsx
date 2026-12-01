@@ -1,3 +1,4 @@
+import { Code2 } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -37,34 +38,37 @@ export default function ScientificDiagram({ kind, source, inline = false, source
 
   return (
     <span
-      className={inline ? 'inline-flex max-w-full flex-col align-middle' : 'flex max-w-full flex-col gap-2'}
+      className={
+        inline
+          ? 'inline-flex max-w-full flex-col items-center align-middle'
+          : 'flex w-full max-w-full flex-col items-center gap-2'
+      }
       style={{ whiteSpace: 'normal' }}>
-      {current?.url && (
-        <img
-          src={current.url}
-          alt={kind === 'smiles' ? t('markdown.diagram.molecule', { smiles: source }) : t('markdown.diagram.svg')}
-          className="max-w-full rounded-md bg-white"
-          style={{
-            width: kind === 'smiles' ? (inline ? 180 : 360) : '100%',
-            height: 'auto',
-            maxHeight: 600,
-            objectFit: 'contain'
-          }}
-          onError={() => setResult({ source, kind, failed: true })}
-        />
-      )}
-      {current?.failed && <span role="alert">{t('markdown.diagram.failed')}</span>}
-      {!current && <span role="status">{t('markdown.diagram.loading')}</span>}
-      <button
-        type="button"
-        className="self-start text-xs text-link hover:underline"
-        aria-expanded={showSource || !!current?.failed}
-        aria-controls={sourceId}
-        onClick={() => setShowSource((visible) => !visible)}>
-        {t('markdown.diagram.source')}
-      </button>
+      <span className="group/diagram relative inline-flex max-w-full items-center justify-center">
+        {current?.url && (
+          <img
+            src={current.url}
+            alt={kind === 'smiles' ? t('markdown.diagram.molecule', { smiles: source }) : t('markdown.diagram.svg')}
+            className="block max-w-full rounded-md bg-white"
+            style={{ width: 'auto', height: 'auto', objectFit: 'contain' }}
+            onError={() => setResult({ source, kind, failed: true })}
+          />
+        )}
+        {current?.failed && <span role="alert">{t('markdown.diagram.failed')}</span>}
+        {!current && <span role="status">{t('markdown.diagram.loading')}</span>}
+        <button
+          type="button"
+          className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-md border border-border-subtle bg-background text-muted-foreground opacity-60 shadow-sm transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 group-hover/diagram:opacity-100"
+          aria-label={t('markdown.diagram.source')}
+          title={t('markdown.diagram.source')}
+          aria-expanded={showSource || !!current?.failed}
+          aria-controls={sourceId}
+          onClick={() => setShowSource((visible) => !visible)}>
+          <Code2 size={14} aria-hidden="true" />
+        </button>
+      </span>
       {(showSource || current?.failed) && (
-        <span id={sourceId} className="block max-w-full overflow-auto">
+        <span id={sourceId} className="block w-full max-w-full overflow-auto">
           {sourceView ?? <code style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{source}</code>}
         </span>
       )}
