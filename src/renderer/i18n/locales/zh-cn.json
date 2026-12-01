@@ -1,4 +1,9 @@
 {
+  "markdown.diagram.failed": "无法绘制此图，以下保留原始源码。",
+  "markdown.diagram.loading": "正在绘图…",
+  "markdown.diagram.molecule": "分子结构：{{smiles}}",
+  "markdown.diagram.source": "查看源码",
+  "markdown.diagram.svg": "SVG 图表",
   "agent.add.error.failed": "添加智能体失败",
   "agent.add.title": "添加智能体",
   "agent.archive.related_resources": "关联频道将断开连接，定时任务已暂停。配置、订阅和执行记录保留；恢复智能体后不会自动补跑错过的任务。",

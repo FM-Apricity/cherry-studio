@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import i18n from '@renderer/i18n/resolver'
 
 import CodeBlock from '../CodeBlock'
 
@@ -81,14 +84,53 @@ describe('CodeBlock', () => {
     className: 'language-javascript'
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     mocks.messageListActions = { saveCodeBlock: mocks.saveCodeBlock }
     // Default mock return values
     mocks.getCodeBlockId.mockReturnValue('test-code-block-id')
     mocks.isCodeFenceIncomplete = false
+    await i18n.changeLanguage('en-US')
   })
 
+  it('renders a fenced SVG chart and lets the user read its original source', async () => {
+    const source = '<svg width="100" height="50"><rect width="20" height="40"/></svg>'
+    render(
+      <CodeBlock {...defaultProps} className="language-svg">
+        {source}
+      </CodeBlock>
+    )
+    expect(await screen.findByRole('img', { name: 'SVG chart' })).toBeInTheDocument()
+    expect(screen.queryByText(source)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'View source' }))
+    expect(screen.getByText(source)).toBeVisible()
+  })
+
+  it.each(['fenced', 'inline'])('renders %s explicit SMILES without changing ordinary code', async (format) => {
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    try {
+      render(
+        <CodeBlock {...defaultProps} className={format === 'fenced' ? 'language-smiles' : undefined}>
+          {format === 'fenced' ? 'CCO' : 'smiles: CCO'}
+        </CodeBlock>
+      )
+      expect(await screen.findByRole('img', { name: 'Molecular structure: CCO' })).toBeInTheDocument()
+    } finally {
+      context.mockRestore()
+    }
+  })
+
+  it.each(['streaming', 'incomplete'])('keeps %s diagram source readable until it is settled', (state) => {
+    const source = '<svg><rect/></svg>'
+    mocks.isCodeFenceIncomplete = state === 'incomplete'
+    render(
+      <CodeBlock {...defaultProps} className="language-svg" isStreaming={state === 'streaming'}>
+        {source}
+      </CodeBlock>
+    )
+    expect(screen.getByText(source)).toBeInTheDocument()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
   describe('rendering', () => {
     it('should render inline code when no language match is found', () => {
       const inlineProps = {

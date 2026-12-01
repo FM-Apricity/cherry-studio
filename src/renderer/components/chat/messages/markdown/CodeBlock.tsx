@@ -11,6 +11,7 @@ import { getCodeBlockId } from '@renderer/utils/markdownLight'
 import { useMessageRenderConfig, useOptionalMessageListActions } from '../MessageListProvider'
 import type { InlineHtmlPreviewMode } from './ChatMarkdown'
 import { classifyHtmlArtifactSource } from './plugins/remarkHtmlArtifact'
+import ScientificDiagram from './ScientificDiagram'
 
 interface Props {
   /**
@@ -62,6 +63,20 @@ const CodeBlock: React.FC<Props> = ({
   )
 
   if (language !== null) {
+    const diagramKind = language.toLowerCase()
+    if ((diagramKind === 'svg' || diagramKind === 'smiles') && !isStreaming && !isIncomplete) {
+      return (
+        <ScientificDiagram
+          kind={diagramKind}
+          source={text}
+          sourceView={
+            <CodeBlockView language={language} editable={false} allowExecution={false}>
+              {text}
+            </CodeBlockView>
+          }
+        />
+      )
+    }
     // Fancy code block
     if (codeFancyBlock) {
       if (language.toLowerCase() === 'html') {
@@ -122,6 +137,10 @@ const CodeBlock: React.FC<Props> = ({
     )
   }
 
+  const inlineSmiles = language === null ? /^smiles:\s*(.+)$/i.exec(text.trim()) : null
+  if (inlineSmiles && !isStreaming && !isIncomplete) {
+    return <ScientificDiagram kind="smiles" source={inlineSmiles[1]} inline />
+  }
   return <code className={mergeClassNames(className, INLINE_CODE_CLASS)}>{children}</code>
 }
 

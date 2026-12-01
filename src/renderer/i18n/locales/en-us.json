@@ -1,4 +1,9 @@
 {
+  "markdown.diagram.failed": "Unable to render this diagram. The original source is shown below.",
+  "markdown.diagram.loading": "Rendering diagram…",
+  "markdown.diagram.molecule": "Molecular structure: {{smiles}}",
+  "markdown.diagram.source": "View source",
+  "markdown.diagram.svg": "SVG chart",
   "agent.add.error.failed": "Failed to add an agent",
   "agent.add.title": "Add Agent",
   "agent.archive.related_resources": "Linked channels will disconnect; scheduled tasks are paused. Settings, subscriptions, and run history are kept. Missed tasks won't run automatically after restoring the agent.",

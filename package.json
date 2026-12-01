@@ -179,6 +179,7 @@
     "selection-hook": "2.1.2",
     "sharp": "0.35.3",
     "sherpa-onnx-node": "1.13.6",
+    "smiles-drawer": "2.4.2",
     "sqlite-vec": "npm:@aiany/sqlite-vec@0.1.10-alpha.4.aiany.2",
     "tesseract.js": "6.0.1",
     "ts-ebml": "3.0.2",
