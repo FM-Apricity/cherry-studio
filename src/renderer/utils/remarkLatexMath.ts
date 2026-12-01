@@ -860,6 +860,60 @@ function splitDisplayMath(paragraph: Paragraph, source: string): RootContent[] {
   if (after) result.push(after)
   return result
 }
+function repairHeadingBracketMath(tree: Root, source: string): void {
+  visit(tree, 'heading', (heading, index, parent) => {
+    if (!parent || typeof index !== 'number') return
+    const start = heading.position?.start.offset
+    const end = heading.position?.end.offset
+    if (start === undefined || end === undefined) return
+
+    const lineEnd = source.indexOf('\n', start) < 0 ? source.length : source.indexOf('\n', start)
+    const headingSource = source.slice(start, Math.min(end, lineEnd))
+    const opener = /(?<!\\)\\\[/g
+    let match: RegExpExecArray | null
+    let openOffset: number | undefined
+    while ((match = opener.exec(headingSource))) openOffset = start + match.index
+    if (openOffset === undefined) return
+
+    const closeOffset = source.indexOf('\\]', lineEnd)
+    if (closeOffset < 0) return
+    const closeLineEnd = source.indexOf('\n', closeOffset)
+    const closeBoundary = closeLineEnd < 0 ? source.length : closeLineEnd
+    if (source.slice(closeOffset + 2, closeBoundary).trim()) return
+    const closeNodeIndex = parent.children.findIndex((child) => {
+      const childStart = child.position?.start.offset
+      const childEnd = child.position?.end.offset
+      return childStart !== undefined && childEnd !== undefined && childStart <= closeOffset && childEnd >= closeOffset + 2
+    })
+    if (closeNodeIndex < index) return
+
+    const kept: typeof heading.children = []
+    for (const child of heading.children) {
+      const childStart = child.position?.start.offset
+      const childEnd = child.position?.end.offset
+      if (childEnd !== undefined && childEnd <= openOffset) {
+        kept.push(child)
+      } else if (child.type === 'text' && childStart !== undefined && childStart < openOffset) {
+        const prefix = child.value.slice(0, openOffset - childStart)
+        if (prefix) kept.push({ ...child, value: prefix })
+      }
+    }
+    heading.children = kept
+
+    const math = createDisplayMath({
+      type: 'inlineMath',
+      value: removeNestedDelimiters(source.slice(openOffset + 2, closeOffset), 'bracket')
+    })
+    const closingNodeEnd = parent.children[closeNodeIndex].position?.end.offset ?? source.length
+    const trailingText = source.slice(closeBoundary, closingNodeEnd).replace(/^\r?\n/, '')
+    const replacements: RootContent[] = [math]
+    if (trailingText.trim()) {
+      replacements.push({ type: 'paragraph', children: [{ type: 'text', value: trailingText }] })
+    }
+    parent.children.splice(index + 1, closeNodeIndex - index, ...replacements)
+    return index + replacements.length
+  })
+}
 
 function promoteDisplayMath(tree: Root, source: string): void {
   visit(tree, 'paragraph', (node, index, parent) => {
@@ -1085,6 +1139,7 @@ export const remarkLatexMath: Plugin<[], Root> = function remarkLatexMath() {
     const source = String(file)
     visit(tree, 'link', demoteLinkMath)
     repairSetextEnvironments(tree, source)
+    repairHeadingBracketMath(tree, source)
     demoteEmbeddedEnvironments(tree, source)
     promoteDisplayMath(tree, source)
     repairMathMeta(tree, source)

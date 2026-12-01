@@ -443,6 +443,20 @@ describe('remarkLatexMath', () => {
     expect(textValue(tree)).toContain('and more text')
   })
 
+  it('recovers display math opened inside a heading and continued on following lines', () => {
+    const source = [
+      '### 通解为 \\[\\boxed{\\begin{pmatrix}x_1\\\\x_2\\\\x_3\\end{pmatrix}',
+      '\\begin{pmatrix}1\\\\2\\\\3\\end{pmatrix}',
+      '\\]',
+      '后续说明'
+    ].join('\n')
+    const tree = parse(source)
+
+    expect(mathNodes(source)).toMatchObject([{ type: 'math', value: expect.stringContaining('\\boxed') }])
+    expect(tree.children.some((node) => node.type === 'heading')).toBe(true)
+    expect(textValue(tree)).toContain('后续说明')
+  })
+
   it('renders a blank-line bracket formula through the real Markdown and KaTeX pipeline', () => {
     const math = withMath({ singleDollar: true })
     const { container } = render(
