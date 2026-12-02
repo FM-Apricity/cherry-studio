@@ -2,7 +2,11 @@ import type { ChatRequestOptions, FileUIPart } from 'ai'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 import { ipcApi } from '@renderer/ipc'
-import { messageProjectionService, streamDispatchService } from '@renderer/services/aiTransport'
+import {
+  getStreamBlockedMessage,
+  messageProjectionService,
+  streamDispatchService
+} from '@renderer/services/aiTransport'
 import type { AiChatRequestBody, AiStreamOpenRequest } from '@shared/ai/transport'
 import type { CherryUIMessage } from '@shared/data/types/message'
 
@@ -73,33 +77,50 @@ export function useStreamCommands(
     async (request: AiStreamOpenRequest) => {
       setError(undefined)
       const result = await streamDispatchService.dispatch(topicId, request)
-      if (currentOwner.current !== owner || result.ok) return
-      setError(result.error)
-      errorHandler.current?.(result.error)
+      if (currentOwner.current === owner && !result.ok) {
+        setError(result.error)
+        errorHandler.current?.(result.error)
+      }
+      return result
     },
     [owner, topicId]
   )
   const sendMessage = useCallback(
-    async (message?: { text: string; files?: FileUIPart[] }, options?: ChatRequestOptions) => {
+    async (
+      message?: { text: string; files?: FileUIPart[] },
+      options?: ChatRequestOptions & { throwOnError?: boolean }
+    ) => {
       const body = (options?.body ?? {}) as Partial<AiChatRequestBody>
       const parts = body.userMessageParts ?? [
         ...(message?.files ?? []),
         ...(message ? [{ type: 'text' as const, text: message.text }] : [])
       ]
-      setMessages((messages) => [...messages, { id: crypto.randomUUID(), role: 'user', parts }])
-      await dispatch({
+      const localId = crypto.randomUUID()
+      setMessages((messages) => [...messages, { id: localId, role: 'user', parts }])
+      const result = await dispatch({
         trigger: 'submit-message',
         topicId,
         userMessageParts: parts,
         parentAnchorId: body.parentAnchorId,
         mentionedModelIds: body.mentionedModels,
         reasoningEffort: body.reasoningEffort,
+        ...(body.webSearchEnabled !== undefined ? { webSearchEnabled: body.webSearchEnabled } : {}),
         serviceTier: body.serviceTier,
         ...(body.fastMode ? { fastMode: true } : {}),
         ...(body.followUp ? { followUp: true } : {})
       })
+      const failure = !result.ok
+        ? result.error
+        : result.ack.mode === 'blocked'
+          ? new Error(getStreamBlockedMessage(result.ack))
+          : undefined
+      if (options?.throwOnError && failure) {
+        if (currentOwner.current === owner)
+          setMessages((messages) => messages.filter((message) => message.id !== localId))
+        throw failure
+      }
     },
-    [dispatch, setMessages, topicId]
+    [dispatch, owner, setMessages, topicId]
   )
   const regenerate = useCallback(
     async (options?: ChatRequestOptions & { messageId?: string }) => {

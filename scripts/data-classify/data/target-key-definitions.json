@@ -533,6 +533,13 @@
       "description": "Quick assistant model UniqueModelId (provider::modelId, from complex mapping llm_model_ids_to_unique)"
     },
     {
+      "targetKey": "feature.quick_assistant.assistant_overrides",
+      "type": "PreferenceTypes.QuickAssistantOverrides",
+      "defaultValue": {},
+      "status": "classified",
+      "description": "Independent quick-assistant model, reasoning and web-search settings keyed by assistant id"
+    },
+    {
       "targetKey": "feature.translate.model_id",
       "type": "string",
       "defaultValue": null,

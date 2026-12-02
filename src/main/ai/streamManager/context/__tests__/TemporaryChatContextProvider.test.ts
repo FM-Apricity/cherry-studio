@@ -94,6 +94,39 @@ describe('TemporaryChatContextProvider', () => {
     ])
   })
 
+  it.each([true, false])(
+    'forwards quick-assistant model, thinking, and search=%s without saving the assistant',
+    async (enabled) => {
+      const assistant = { id: 'asst_1', modelId: 'openai::gpt-4o', settings: { enableWebSearch: !enabled } }
+      getAssistantByIdMock.mockReturnValueOnce(assistant)
+      getByKeyMock.mockReturnValueOnce({
+        id: 'openai::gpt-5',
+        providerId: 'openai',
+        apiModelId: 'gpt-5',
+        name: 'GPT-5'
+      })
+      const result = await provider.prepareDispatch(
+        makeSubscriber(),
+        openReq({
+          mentionedModelIds: ['openai::gpt-5'],
+          reasoningEffort: 'high',
+          webSearchEnabled: enabled
+        }),
+        { hasLiveStream: false }
+      )
+      expect(getByKeyMock).toHaveBeenCalledWith('openai', 'gpt-5')
+      expect(result).toMatchObject({
+        models: [
+          {
+            modelId: 'openai::gpt-5',
+            request: { uniqueModelId: 'openai::gpt-5', reasoningEffort: 'high', webSearchEnabled: enabled }
+          }
+        ]
+      })
+      expect(assistant.settings.enableWebSearch).toBe(!enabled)
+    }
+  )
+
   it('canHandle is state-based (hasTopic), not prefix-based', () => {
     hasTopicMock.mockReturnValueOnce(true)
     expect(provider.canHandle('1')).toBe(true)

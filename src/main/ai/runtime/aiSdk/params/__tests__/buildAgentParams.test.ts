@@ -1529,6 +1529,34 @@ describe('buildAgentParams web-tool routing', () => {
     registry.deregister(clientFetchEntry.name)
   })
 
+  it.each([true, false])('applies request-local search=%s without mutating the assistant', async (enabled) => {
+    preferenceGetMock.mockImplementation((key: string) => {
+      if (key === 'chat.web_search.model_tools_preferred') return true
+      if (key === 'chat.web_search.max_results') return 5
+      if (key === 'chat.web_search.exclude_domains') return []
+      return null
+    })
+    const original = makeAssistant({ settings: { enableWebSearch: !enabled } })
+    const snapshot = { ...original, settings: { ...original.settings } }
+    const result = await buildAgentParams({
+      request: { conversation: CONVERSATION, webSearchEnabled: enabled },
+      signal: undefined,
+      provider,
+      model,
+      assistant: original
+    })
+    expect(result.plugins.some((plugin) => plugin.name === 'webSearch')).toBe(enabled)
+    expect(original).toEqual(snapshot)
+    const unchanged = await buildAgentParams({
+      request: { conversation: CONVERSATION },
+      signal: undefined,
+      provider,
+      model,
+      assistant: original
+    })
+    expect(unchanged.plugins.some((plugin) => plugin.name === 'webSearch')).toBe(!enabled)
+  })
+
   it.each([
     {
       name: 'model-native tools are preferred',

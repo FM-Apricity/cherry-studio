@@ -332,6 +332,7 @@ export const aiRequestSchemas = {
           reasoningEffort: ReasoningEffortOptionSchema.optional(),
           serviceTier: ServiceTierSelectionSchema.optional(),
           fastMode: z.boolean().optional(),
+          webSearchEnabled: z.boolean().optional(),
           followUp: z.boolean().optional()
         }),
         z.object({

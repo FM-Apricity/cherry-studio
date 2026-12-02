@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ExecutionFinishEvent } from '@renderer/hooks/useExecutionOverlay'
 import type { VoiceTargetRegistration } from '@renderer/services/voice'
 import { AutoReadService } from '@renderer/services/voice/AutoReadService'
+import type { ComposerAttachment } from '@renderer/utils/message/composerAttachment'
 import type { ActiveExecution } from '@shared/ai/transport'
 import type { CherryMessagePart, CherryUIMessage } from '@shared/data/types/message'
 import { readCherryMeta } from '@shared/data/types/uiParts'
@@ -39,6 +40,9 @@ const state = vi.hoisted(() => ({
   isPending: false,
   liveAssistants: [] as never[],
   sendMessage: vi.fn(),
+  files: [] as ComposerAttachment[],
+  setFiles: vi.fn(),
+  buildFileParts: vi.fn(),
   stopChat: vi.fn(),
   setMessages: vi.fn(),
   resetExecutionMessages: vi.fn(),
@@ -62,6 +66,24 @@ const state = vi.hoisted(() => ({
 }))
 
 import HomeWindow, { finalizeLiveMessages } from '../HomeWindow'
+
+vi.mock('../useQuickAssistantInput', () => ({
+  useQuickAssistantInput: () => ({
+    model: state.quickModel,
+    modelLoading: false,
+    files: state.files,
+    setFiles: state.setFiles,
+    reasoningEffort: 'high',
+    effectiveWebSearchEnabled: true,
+    fileCapabilities: { supportedExts: ['.pdf'] }
+  })
+}))
+vi.mock('../components/AssistantInputControls', () => ({
+  default: () => <div data-testid="assistant-controls" />
+}))
+vi.mock('@renderer/utils/file/buildFileParts', () => ({
+  buildFilePartsForAttachments: state.buildFileParts
+}))
 
 vi.mock('@renderer/ipc', () => ({
   ipcApi: { request: vi.fn(), on: vi.fn(() => () => {}) },
@@ -292,6 +314,11 @@ describe('finalizeLiveMessages', () => {
 describe('HomeWindow', () => {
   beforeEach(() => {
     state.quickAssistantId = ''
+    state.files = []
+    state.setFiles.mockClear()
+    state.buildFileParts
+      .mockReset()
+      .mockResolvedValue([{ type: 'file', url: 'file://document.pdf', mediaType: 'application/pdf' }])
     state.quickModel = {
       id: 'anthropic::claude-sonnet',
       modelId: 'claude-sonnet',
@@ -299,7 +326,7 @@ describe('HomeWindow', () => {
       providerId: 'anthropic',
       group: 'Anthropic'
     }
-    state.sendMessage.mockClear()
+    state.sendMessage.mockReset().mockResolvedValue(undefined)
     state.stopChat.mockClear()
     state.setMessages.mockClear()
     state.resetExecutionMessages.mockClear()
@@ -336,6 +363,117 @@ describe('HomeWindow', () => {
     expect(container.querySelector('[data-ui~="quick-assistant.view"]')).toHaveStyle({
       backgroundColor: 'var(--popover)'
     })
+  })
+
+  it('shows assistant-only controls and sends independent model, thinking, and search overrides', async () => {
+    state.quickAssistantId = 'assistant-1'
+    render(<HomeWindow draggable={false} />)
+    expect(await screen.findByTestId('assistant-controls')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('quick-input'), { target: { value: 'hello' } })
+    fireEvent.keyDown(screen.getByTestId('quick-input'), { code: 'Enter', key: 'Enter' })
+    expect(state.sendMessage).toHaveBeenCalledWith(
+      { text: 'hello' },
+      {
+        throwOnError: true,
+        body: { mentionedModels: [state.quickModel!.id], reasoningEffort: 'high', webSearchEnabled: true }
+      }
+    )
+    await waitFor(() => expect(screen.getByTestId('quick-input')).toHaveValue(''))
+  })
+
+  it('does not show the new controls in model-only mode', () => {
+    render(<HomeWindow draggable={false} />)
+    expect(screen.queryByTestId('assistant-controls')).not.toBeInTheDocument()
+  })
+
+  it('sends attachment-only messages and clears attachments after acceptance', async () => {
+    state.quickAssistantId = 'assistant-1'
+    state.files = [
+      {
+        fileTokenSourceId: 'file-1',
+        name: 'document.pdf',
+        origin_name: 'document.pdf',
+        ext: '.pdf',
+        size: 10,
+        type: 'document'
+      }
+    ]
+    render(<HomeWindow draggable={false} />)
+    state.setFiles.mockClear()
+    fireEvent.keyDown(screen.getByTestId('quick-input'), { code: 'Enter', key: 'Enter' })
+    await waitFor(() => expect(state.sendMessage).toHaveBeenCalled())
+    expect(state.sendMessage.mock.calls[0][0]).toMatchObject({
+      text: '',
+      files: [{ type: 'file', mediaType: 'application/pdf' }]
+    })
+    await waitFor(() => expect(state.setFiles).toHaveBeenCalledWith(expect.any(Function)))
+    const update = state.setFiles.mock.calls[0][0] as (files: ComposerAttachment[]) => ComposerAttachment[]
+    expect(update(state.files)).toEqual([])
+    const addedWhileSending = { ...state.files[0], fileTokenSourceId: 'new-file' }
+    expect(update([...state.files, addedWhileSending])).toEqual([addedWhileSending])
+  })
+
+  it('retains text and attachments when submission fails', async () => {
+    state.quickAssistantId = 'assistant-1'
+    state.files = [
+      {
+        fileTokenSourceId: 'file-1',
+        name: 'document.pdf',
+        origin_name: 'document.pdf',
+        ext: '.pdf',
+        size: 10,
+        type: 'document'
+      }
+    ]
+    state.sendMessage.mockRejectedValueOnce(new Error('offline'))
+    render(<HomeWindow draggable={false} />)
+    state.setFiles.mockClear()
+    fireEvent.change(screen.getByTestId('quick-input'), { target: { value: 'keep me' } })
+    fireEvent.keyDown(screen.getByTestId('quick-input'), { code: 'Enter', key: 'Enter' })
+    await waitFor(() => expect(state.sendMessage).toHaveBeenCalled())
+    expect(screen.getByTestId('quick-input')).toHaveValue('keep me')
+    expect(state.setFiles).not.toHaveBeenCalled()
+  })
+
+  it('does not submit files that became unsupported after changing models', async () => {
+    state.quickAssistantId = 'assistant-1'
+    state.files = [
+      { fileTokenSourceId: 'file-1', name: 'audio.mp3', origin_name: 'audio.mp3', ext: '.mp3', size: 10, type: 'audio' }
+    ]
+    render(<HomeWindow draggable={false} />)
+    state.setFiles.mockClear()
+    fireEvent.keyDown(screen.getByTestId('quick-input'), { code: 'Enter', key: 'Enter' })
+    expect(state.buildFileParts).not.toHaveBeenCalled()
+    expect(state.sendMessage).not.toHaveBeenCalled()
+    expect(state.setFiles).not.toHaveBeenCalled()
+  })
+
+  it('drops a stale file preparation after resetting the conversation', async () => {
+    state.quickAssistantId = 'assistant-1'
+    state.files = [
+      {
+        fileTokenSourceId: 'file-1',
+        name: 'document.pdf',
+        origin_name: 'document.pdf',
+        ext: '.pdf',
+        size: 10,
+        type: 'document'
+      }
+    ]
+    let resolve!: (parts: unknown[]) => void
+    state.buildFileParts.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    render(<HomeWindow draggable={false} />)
+    fireEvent.click(screen.getByText('Chat route'))
+    fireEvent.keyDown(screen.getByTestId('quick-input'), { code: 'Enter', key: 'Enter' })
+    fireEvent.keyDown(screen.getByTestId('quick-input'), { code: 'Escape', key: 'Escape' })
+    fireEvent.keyDown(screen.getByTestId('quick-input'), { code: 'Escape', key: 'Escape' })
+    await act(async () => resolve([]))
+    expect(state.sendMessage).not.toHaveBeenCalled()
+    expect(state.setFiles).toHaveBeenCalledWith([])
   })
 
   it('uses the configured quick model in model-only mode', () => {

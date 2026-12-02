@@ -17,6 +17,7 @@ import { useTopicStreamStatus } from '@renderer/hooks/useTopicStreamStatus'
 import { ipcApi, useIpcOn } from '@renderer/ipc'
 import { toast } from '@renderer/services/toast'
 import { autoReadService, readMessageAloud, voiceTargetManager } from '@renderer/services/voice'
+import { buildFilePartsForAttachments } from '@renderer/utils/file/buildFileParts'
 import { getTextFromParts } from '@renderer/utils/message/partsHelpers'
 import { isMac } from '@renderer/utils/platform'
 import { cn } from '@renderer/utils/style'
@@ -29,7 +30,9 @@ import type { FeatureMenusRef } from './components/FeatureMenus'
 import FeatureMenus from './components/FeatureMenus'
 import Footer from './components/Footer'
 import InputBar from './components/InputBar'
+import { useQuickAssistantInput } from './useQuickAssistantInput'
 
+const AssistantInputControls = React.lazy(() => import('./components/AssistantInputControls'))
 // Lazy boundaries (S6b): the chat/translate branches carry the heavy message
 // rendering chain (ChatMarkdown, CodeMirror, katex, mermaid). The default
 // 'home' route never renders them, so they stay out of the first paint and
@@ -111,7 +114,10 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
   const { assistant: chosenAssistant, model: chosenApiModel } = useAssistant(quickAssistantId ?? '')
   const isAssistantMode = Boolean(quickAssistantId)
   const currentAssistant = chosenAssistant
-  const currentModel = isAssistantMode ? chosenApiModel : quickApiModel
+  const assistantInput = useQuickAssistantInput(quickAssistantId ?? '', chosenAssistant, chosenApiModel)
+  const currentModel = isAssistantMode ? assistantInput.model : quickApiModel
+  const { files, setFiles, reasoningEffort, effectiveWebSearchEnabled, fileCapabilities, modelLoading } = assistantInput
+  const submissionRef = useRef<symbol | null>(null)
 
   // Lease a temporary topic for the quick-assistant conversation.
   // Lifecycle is tied to this component; resetting the conversation drops and leases a new one.
@@ -308,7 +314,9 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
     clearExecutionMessages()
     setFlowError(null)
     setIsPreparing(false)
-  }, [stopChat, setMessages, clearExecutionMessages])
+    setFiles([])
+    submissionRef.current = null
+  }, [stopChat, setMessages, clearExecutionMessages, setFiles])
 
   const isLoading = isPreparing || isStreaming
   const isOutputted = messageItems.some((message) => message.role === 'assistant')
@@ -386,30 +394,73 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
 
   const handleSendMessage = useCallback(
     async (prompt?: string) => {
-      if (isEmpty(requestText)) return
-      if (!isTopicReady || !temporaryTopicId) return
-
+      const attachments = isAssistantMode ? files : []
+      if (isEmpty(requestText) && attachments.length === 0) return
+      if (!isTopicReady || !temporaryTopicId || submissionRef.current || (isAssistantMode && modelLoading)) return
+      if (isAssistantMode && !currentModel) {
+        toast.error(t('error.model.not_exists'))
+        return
+      }
+      const submission = Symbol()
+      submissionRef.current = submission
       try {
         setFlowError(null)
+        setIsPreparing(true)
+        const unsupported = attachments.filter(
+          (file) => !fileCapabilities.supportedExts.includes(file.ext.toLowerCase())
+        )
+        if (unsupported.length > 0) {
+          toast.warning(t('chat.input.file_not_supported_count', { count: unsupported.length }))
+          setIsPreparing(false)
+          return
+        }
+        const message = {
+          text: [prompt, requestText].filter(Boolean).join('\n\n'),
+          ...(attachments.length > 0 ? { files: await buildFilePartsForAttachments(attachments) } : {})
+        }
+        if (submissionRef.current !== submission) return
+        await sendMessage(message, {
+          ...(isAssistantMode ? { throwOnError: true } : {}),
+          body: {
+            ...(currentModel ? { mentionedModels: [currentModel.id] } : {}),
+            ...(isAssistantMode ? { reasoningEffort, webSearchEnabled: effectiveWebSearchEnabled } : {})
+          }
+        })
+        if (submissionRef.current !== submission) return
         setIsFirstMessage(false)
         setUserInputText('')
-        setIsPreparing(true)
-        const message = { text: [prompt, requestText].filter(Boolean).join('\n\n') }
-        if (!isAssistantMode && currentModel) {
-          void sendMessage(message, { body: { mentionedModels: [currentModel.id] } })
-        } else {
-          void sendMessage(message)
-        }
+        const sentFileIds = new Set(attachments.map((file) => file.fileTokenSourceId))
+        setFiles((current) => current.filter((file) => !sentFileIds.has(file.fileTokenSourceId)))
       } catch (streamError) {
+        if (submissionRef.current !== submission) return
         const resolvedError = streamError instanceof Error ? streamError : new Error('An error occurred')
         setFlowError(resolvedError.message)
+        setIsPreparing(false)
         logger.error('Error fetching result:', resolvedError)
+      } finally {
+        if (submissionRef.current === submission) submissionRef.current = null
       }
     },
-    [currentModel, isAssistantMode, isTopicReady, requestText, sendMessage, temporaryTopicId]
+    [
+      currentModel,
+      effectiveWebSearchEnabled,
+      fileCapabilities.supportedExts,
+      files,
+      isAssistantMode,
+      isTopicReady,
+      modelLoading,
+      reasoningEffort,
+      requestText,
+      sendMessage,
+      setFiles,
+      t,
+      temporaryTopicId
+    ]
   )
 
   const handlePause = useCallback(() => {
+    submissionRef.current = null
+    setIsPreparing(false)
     void stopChat()
   }, [stopChat])
 
@@ -466,7 +517,7 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
       case 'NumpadEnter':
         if (isLoading) return
         e.preventDefault()
-        if (requestText) {
+        if (requestText || (isAssistantMode && files.length > 0)) {
           if (route === 'home') {
             featureMenusRef.current?.useFeature()
           } else {
@@ -533,6 +584,17 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
     [route, isLoading, handleEsc, setIsPinned, isPinned]
   )
 
+  const assistantControls = isAssistantMode ? (
+    <Suspense fallback={null}>
+      <AssistantInputControls
+        key={temporaryTopicId}
+        input={assistantInput}
+        disabled={isLoading}
+        onFocusInput={() => inputRef.current?.focus()}
+      />
+    </Suspense>
+  ) : null
+
   switch (route) {
     case 'chat':
     case 'summary':
@@ -551,6 +613,7 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
                 handleKeyDown={handleKeyDown}
                 handleChange={handleChange}
               />
+              {assistantControls}
               <Separator className="my-2.5" />
             </>
           )}
@@ -610,6 +673,7 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
               handleChange={handleChange}
             />
           )}
+          {assistantControls}
           <Separator className="my-2.5" />
           <ClipboardPreview clipboardText={clipboardText} clearClipboard={clearClipboard} t={t} />
           <main className="flex flex-1 flex-col overflow-hidden">
@@ -617,6 +681,7 @@ const HomeWindow: FC<{ draggable?: boolean }> = ({ draggable = true }) => {
               setRoute={setRoute}
               onSendMessage={handleSendMessage}
               text={requestText}
+              hasAttachments={isAssistantMode && files.length > 0}
               ref={featureMenusRef}
             />
           </main>

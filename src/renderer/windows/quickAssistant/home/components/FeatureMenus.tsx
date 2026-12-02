@@ -8,6 +8,7 @@ import { cn } from '@renderer/utils/style'
 
 interface FeatureMenusProps {
   text: string
+  hasAttachments?: boolean
   setRoute: Dispatch<SetStateAction<'translate' | 'summary' | 'chat' | 'explanation' | 'home'>>
   onSendMessage: (prompt?: string) => void
 }
@@ -22,6 +23,7 @@ export interface FeatureMenusRef {
 const FeatureMenus = ({
   ref,
   text,
+  hasAttachments = false,
   setRoute,
   onSendMessage
 }: FeatureMenusProps & { ref?: React.RefObject<FeatureMenusRef | null> }) => {
@@ -35,7 +37,7 @@ const FeatureMenus = ({
         title: t('quickAssistant.feature.chat'),
         active: true,
         onClick: () => {
-          if (text) {
+          if (text || hasAttachments) {
             setRoute('chat')
             onSendMessage()
           }
@@ -67,7 +69,7 @@ const FeatureMenus = ({
         }
       }
     ],
-    [onSendMessage, setRoute, t, text]
+    [onSendMessage, setRoute, t, text, hasAttachments]
   )
 
   useImperativeHandle(ref, () => ({

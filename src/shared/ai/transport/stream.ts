@@ -33,6 +33,8 @@ export interface AiChatRequestBody extends AssistantTurnOptions {
   files?: Array<{ id: string; name: string; type: string; size: number; url: string }>
   /** Agent sessions: a busy session answers this input after its current work instead of steering it. */
   followUp?: boolean
+  /** Temporary-chat search override; never writes the assistant record. */
+  webSearchEnabled?: boolean
 }
 
 // ── Push payloads (Main → Renderer) ─────────────────────────────────
@@ -218,6 +220,7 @@ export type AiStreamOpenRequest = {
       fastMode?: boolean
       /** Agent sessions: a busy session answers this input after its current work instead of steering it. */
       followUp?: boolean
+      webSearchEnabled?: boolean
     }
   | ({
       /** Re-run the assistant under an existing user msg. */

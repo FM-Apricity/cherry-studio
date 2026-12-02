@@ -134,7 +134,11 @@ export interface BuiltAgentParams {
 }
 
 export async function buildAgentParams(input: BuildAgentParamsInput): Promise<BuiltAgentParams> {
-  const { request, signal, provider, model, assistant, extraFeatures, compactionSink } = input
+  const { request, signal, provider, model, extraFeatures, compactionSink } = input
+  const assistant =
+    input.assistant && request.webSearchEnabled !== undefined
+      ? { ...input.assistant, settings: { ...input.assistant.settings, enableWebSearch: request.webSearchEnabled } }
+      : input.assistant
 
   const resolvedEndpoint = resolveEffectiveEndpoint(provider, model)
   const { sdkConfig, credentialReceipt } = await resolveSdkConfig(
