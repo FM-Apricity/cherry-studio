@@ -25,7 +25,7 @@ export function createLatexMarkdownBlockParser(): (source: string) => string[] {
     if (mathSource !== cachedSource) {
       cachedSource = mathSource
       ranges = []
-      visit(parser.parse(mathSource), 'math', (node) => {
+      visit(parser.runSync(parser.parse(mathSource), mathSource), 'math', (node) => {
         const start = node.position?.start.offset
         const end = node.position?.end.offset
         if (start !== undefined && end !== undefined) ranges.push({ start, end })

@@ -867,15 +867,24 @@ function repairHeadingBracketMath(tree: Root, source: string): void {
     const end = heading.position?.end.offset
     if (start === undefined || end === undefined) return
 
-    const lineEnd = source.indexOf('\n', start) < 0 ? source.length : source.indexOf('\n', start)
-    const headingSource = source.slice(start, Math.min(end, lineEnd))
+    const headingSource = source.slice(start, end)
     const opener = /(?<!\\)\\\[/g
     let match: RegExpExecArray | null
     let openOffset: number | undefined
-    while ((match = opener.exec(headingSource))) openOffset = start + match.index
+    while ((match = opener.exec(headingSource))) {
+      const candidate = start + match.index
+      const lineStart = Math.max(source.lastIndexOf('\n', candidate - 1), source.lastIndexOf('\r', candidate - 1)) + 1
+      const nextLineFeed = source.indexOf('\n', candidate)
+      const nextCarriageReturn = source.indexOf('\r', candidate)
+      const lineEnd = [nextLineFeed, nextCarriageReturn].filter((offset) => offset >= 0).reduce((a, b) => Math.min(a, b), source.length)
+      const isFirstHeadingLine = lineStart === start
+      const hasStandaloneLine = /^[ \t]{0,3}$/.test(source.slice(lineStart, candidate)) && /^[ \t]*$/.test(source.slice(candidate + 2, lineEnd))
+      if (isFirstHeadingLine || hasStandaloneLine) openOffset = candidate
+    }
     if (openOffset === undefined) return
 
-    const closeOffset = source.indexOf('\\]', lineEnd)
+    const closeOffset = source.indexOf('\\]', openOffset + 2)
+
     if (closeOffset < 0) return
     const closeLineEnd = source.indexOf('\n', closeOffset)
     const closeBoundary = closeLineEnd < 0 ? source.length : closeLineEnd
@@ -902,7 +911,18 @@ function repairHeadingBracketMath(tree: Root, source: string): void {
 
     const math = createDisplayMath({
       type: 'inlineMath',
-      value: removeNestedDelimiters(source.slice(openOffset + 2, closeOffset), 'bracket')
+      value: removeNestedDelimiters(source.slice(openOffset + 2, closeOffset), 'bracket'),
+      position: {
+        start: (() => {
+          const lines = source.slice(0, openOffset).split(/\r\n|\r|\n/)
+          return { line: lines.length, column: lines.at(-1)!.length + 1, offset: openOffset }
+        })(),
+        end: (() => {
+          const offset = closeOffset + 2
+          const lines = source.slice(0, offset).split(/\r\n|\r|\n/)
+          return { line: lines.length, column: lines.at(-1)!.length + 1, offset }
+        })()
+      }
     })
     const closingNodeEnd = parent.children[closeNodeIndex].position?.end.offset ?? source.length
     const trailingText = source.slice(closeBoundary, closingNodeEnd).replace(/^\r?\n/, '')
