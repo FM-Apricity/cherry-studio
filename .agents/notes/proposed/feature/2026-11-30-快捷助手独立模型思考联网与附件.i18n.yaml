@@ -1,5 +1,5 @@
 # Bilingual-pair consistency record (docs/dev/i18n/README.md).
 # After editing either side, update its counterpart and re-record with:
 #   pnpm docs:check-pairing --write .agents/notes/proposed/feature/2026-11-30-快捷助手独立模型思考联网与附件.md
-2026-11-30-快捷助手独立模型思考联网与附件.md: 5a0ff3b7271819ae83f50bce80c33af43c991fce
-2026-11-30-快捷助手独立模型思考联网与附件.zh.md: c541f3e8f017e745b96ae7f4794518a22f5dfc1e
+2026-11-30-快捷助手独立模型思考联网与附件.md: c686e9f41727abb00ccf0ac26ef88a97d19cef32
+2026-11-30-快捷助手独立模型思考联网与附件.zh.md: 5145c37234cd03a9dde59f953c232cc9289d7ae3

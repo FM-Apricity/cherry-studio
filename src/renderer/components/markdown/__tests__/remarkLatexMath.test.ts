@@ -129,13 +129,13 @@ describe('remarkLatexMath', () => {
     expect(getByRole('heading', { name: 'Next section' })).toBeTruthy()
   })
 
-
-
   it.each([
     ['static', Markdown],
     ['streaming', StreamingMarkdown]
-  ] as const)('renders the assistant multiline vector answer with row spacing through %s Markdown', (_label, Renderer) => {
-    const source = String.raw`**手写解是正确的。** 图中的通解为
+  ] as const)(
+    'renders the assistant multiline vector answer with row spacing through %s Markdown',
+    (_label, Renderer) => {
+      const source = String.raw`**手写解是正确的。** 图中的通解为
 \[
 \boxed{
 \begin{pmatrix}x_1\\x_2\\x_3\end{pmatrix}
@@ -147,21 +147,22 @@ describe('remarkLatexMath', () => {
 \]
 
 核对如下：`
-    const { container } = render(
-      createElement(Renderer, {
-        id: 'assistant-multiline-vector-answer',
-        plugins: { ...defaultMarkdownPlugins, math: withMath({ singleDollar: true }) },
-        remarkPlugins: [remarkLatexMath],
-        parseMarkdownIntoBlocksFn: createLatexMarkdownBlockParser(),
-        children: source
-      })
-    )
+      const { container } = render(
+        createElement(Renderer, {
+          id: 'assistant-multiline-vector-answer',
+          plugins: { ...defaultMarkdownPlugins, math: withMath({ singleDollar: true }) },
+          remarkPlugins: [remarkLatexMath],
+          parseMarkdownIntoBlocksFn: createLatexMarkdownBlockParser(),
+          children: source
+        })
+      )
 
-    expect(container.querySelector('.katex-display')).toBeTruthy()
-    expect(container.querySelector('.katex-error')).toBeNull()
-    expect(container.querySelector('annotation[encoding="application/x-tex"]')?.textContent).toContain('\\[2pt]')
-    expect(container.textContent).toContain('核对如下：')
-  })
+      expect(container.querySelector('.katex-display')).toBeTruthy()
+      expect(container.querySelector('.katex-error')).toBeNull()
+      expect(container.querySelector('annotation[encoding="application/x-tex"]')?.textContent).toContain('\\[2pt]')
+      expect(container.textContent).toContain('核对如下：')
+    }
+  )
 
   it.each([
     'equation',

@@ -876,9 +876,12 @@ function repairHeadingBracketMath(tree: Root, source: string): void {
       const lineStart = Math.max(source.lastIndexOf('\n', candidate - 1), source.lastIndexOf('\r', candidate - 1)) + 1
       const nextLineFeed = source.indexOf('\n', candidate)
       const nextCarriageReturn = source.indexOf('\r', candidate)
-      const lineEnd = [nextLineFeed, nextCarriageReturn].filter((offset) => offset >= 0).reduce((a, b) => Math.min(a, b), source.length)
+      const lineEnd = [nextLineFeed, nextCarriageReturn]
+        .filter((offset) => offset >= 0)
+        .reduce((a, b) => Math.min(a, b), source.length)
       const isFirstHeadingLine = lineStart === start
-      const hasStandaloneLine = /^[ \t]{0,3}$/.test(source.slice(lineStart, candidate)) && /^[ \t]*$/.test(source.slice(candidate + 2, lineEnd))
+      const hasStandaloneLine =
+        /^[ \t]{0,3}$/.test(source.slice(lineStart, candidate)) && /^[ \t]*$/.test(source.slice(candidate + 2, lineEnd))
       if (isFirstHeadingLine || hasStandaloneLine) openOffset = candidate
     }
     if (openOffset === undefined) return
@@ -892,7 +895,9 @@ function repairHeadingBracketMath(tree: Root, source: string): void {
     const closeNodeIndex = parent.children.findIndex((child) => {
       const childStart = child.position?.start.offset
       const childEnd = child.position?.end.offset
-      return childStart !== undefined && childEnd !== undefined && childStart <= closeOffset && childEnd >= closeOffset + 2
+      return (
+        childStart !== undefined && childEnd !== undefined && childStart <= closeOffset && childEnd >= closeOffset + 2
+      )
     })
     if (closeNodeIndex < index) return
 

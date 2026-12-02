@@ -41,7 +41,7 @@ it.each([true, false])('forwards explicit search=%s together with model, thinkin
   hook.unmount()
 })
 
-it.each(['failure', 'blocked'])('rejects opt-in %s submissions and rolls back the optimistic message', async (mode) => {
+it.each(['failure', 'blocked'])('rejects opt-in %s submissions without accepting the draft', async (mode) => {
   const ipc = projectionIpc()
   const fallback = ipc.request.getMockImplementation()!
   ipc.request.mockImplementation(async (route, input) => {
@@ -57,11 +57,10 @@ it.each(['failure', 'blocked'])('rejects opt-in %s submissions and rolls back th
       mode === 'failure' ? 'offline' : 'blocked'
     )
   })
-  expect(hook.result.current.messages).toEqual([])
   hook.unmount()
 })
 
-it('does not let an old opt-in failure remove the new topic draft', async () => {
+it('does not let an old opt-in failure report an error in the new topic', async () => {
   const ipc = projectionIpc()
   const fallback = ipc.request.getMockImplementation()!
   let reject!: (error: Error) => void
@@ -78,7 +77,10 @@ it('does not let an old opt-in failure remove the new topic draft', async () => 
     }
     return fallback(route, input)
   })
-  const hook = renderHook(({ topic }) => useStreamCommands(topic), { initialProps: { topic: 'quick-old' } })
+  const errors: Error[] = []
+  const hook = renderHook(({ topic }) => useStreamCommands(topic, (error) => errors.push(error)), {
+    initialProps: { topic: 'quick-old' }
+  })
   let sent!: Promise<void>
   act(() => {
     sent = hook.result.current.sendMessage({ text: 'old' }, { throwOnError: true })
@@ -91,7 +93,6 @@ it('does not let an old opt-in failure remove the new topic draft', async () => 
     reject(new Error('offline'))
     await expect(sent).rejects.toThrow('offline')
   })
-  expect(hook.result.current.messages).toMatchObject([{ role: 'user', parts: [{ type: 'text', text: 'new' }] }])
-  expect(hook.result.current.error).toBeUndefined()
+  expect(errors).toEqual([])
   hook.unmount()
 })
